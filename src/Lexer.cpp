@@ -58,18 +58,16 @@ const std::map<std::string, int> Lexer::PALABRAS_RESERVADAS = {
 
 // ========== CONSTRUCTORES Y DESTRUCTOR ==========
 
-Lexer::Lexer() 
-    : sourceCode(""), currentPos(0), currentLine(1), currentColumn(1), 
-      currentState(0), lexemeBuffer("") {
+Lexer::Lexer()
+    : sourceCode(""), currentPos(0), currentLine(1), currentColumn(1),
+      currentState(0), lexemeBuffer(""), errorLexico(false) {
     // Constructor por defecto
-    // TODO: Inicializar cualquier otro miembro si es necesario
 }
 
-Lexer::Lexer(const std::string& source) 
+Lexer::Lexer(const std::string& source)
     : sourceCode(source), currentPos(0), currentLine(1), currentColumn(1),
-      currentState(0), lexemeBuffer("") {
+      currentState(0), lexemeBuffer(""), errorLexico(false) {
     // Constructor con código fuente
-    // TODO: Inicializar cualquier otro miembro si es necesario
 }
 
 Lexer::~Lexer() {
@@ -79,10 +77,18 @@ Lexer::~Lexer() {
 
 // ========== FUNCIÓN PRINCIPAL DE ANÁLISIS ==========
 
+// [OBSOLETO] Análisis por LOTES (batch): producía TODOS los tokens de golpe.
+// Se conserva solo como referencia; la GUI YA NO lo llama. El análisis vigente
+// es BAJO DEMANDA mediante Dame_un_token() (ver más abajo), que el sintáctico
+// invoca token por token. Puede eliminarse una vez confirmado el enfoque.
+// borrado pendiente (pero se deja por ahora para referencia de la lógica del AFD, que es la misma).
+
+
+/*
 void Lexer::Analiza() {
     // Reiniciar estado
     reset();
-    
+
     // Procesar todo el código fuente
     while (currentPos < sourceCode.length()) {
         char c = peekChar();
@@ -205,6 +211,123 @@ void Lexer::Analiza() {
         // Token pendiente en estado de aceptación (caso defensivo)
         addToken(lexemeBuffer, currentState);
     }
+}
+    */
+
+
+// ========== ANÁLISIS BAJO DEMANDA (modelo Dame_un_token) ==========
+
+bool Lexer::huboErrorLexico() const {
+    return errorLexico;
+}
+
+Token Lexer::Dame_un_token() {
+    // Estado por-token: arranca limpio en cada llamada.
+    // OJO: NO se toca currentPos/currentLine/currentColumn -> la posición se
+    // conserva entre llamadas (por eso el sintáctico puede pedir uno por uno).
+    errorLexico = false;
+    currentState = 0;
+    lexemeBuffer.clear();
+
+    // Este bucle es el "while interno" del algoritmo de clase: recorre el AFD
+    // hasta completar UN token (saltando de paso espacios y comentarios).
+    // La lógica de los 4 casos es la misma que Analiza(); la diferencia es que
+    // aquí RETORNAMOS en cuanto hay un token (o un error / fin de archivo).
+    while (currentPos < sourceCode.length()) {
+        char c = peekChar();
+        int col = relaciona(c);
+        int nextState = MATRIZ_TRANSICION[currentState][col];
+
+        if (nextState >= 100 && nextState < 200) {
+            // ----- ESTADO DE ACEPTACIÓN -----
+
+            // Los comentarios (127) no generan token: se descartan y se sigue
+            // buscando el siguiente token real.
+            if (nextState == 127) {
+                lexemeBuffer.clear();
+                currentState = 0;
+                getChar();  // consumir el \n
+                continue;
+            }
+
+            // ¿El carácter actual forma parte del token o solo lo delimita?
+            bool incluirCaracter = false;
+            // Tokens de un solo carácter
+            if (nextState == 105 || nextState == 106 || nextState == 107 ||
+                nextState == 108 || nextState == 128 || nextState == 119 ||
+                nextState == 120 || nextState == 121 || nextState == 122 ||
+                nextState == 123 || nextState == 124 || nextState == 131 ||
+                nextState == 129 || nextState == 130) {
+                incluirCaracter = true;
+            }
+            // Operadores de dos caracteres
+            if (nextState == 110 || nextState == 112 || nextState == 114 ||
+                nextState == 115 || nextState == 117 || nextState == 118) {
+                incluirCaracter = true;
+            }
+            // Constantes de carácter y string
+            if (nextState == 125 || nextState == 126) {
+                incluirCaracter = true;
+            }
+
+            if (incluirCaracter) {
+                lexemeBuffer += c;
+                getChar();  // consumir el carácter
+            }
+            // Si no se incluye, el carácter delimitador queda sin consumir y se
+            // procesará en la SIGUIENTE llamada (backtrack implícito).
+
+            if (!lexemeBuffer.empty()) {
+                addToken(lexemeBuffer, nextState);  // lo guarda en 'tokens' (para la GUI)
+                lexemeBuffer.clear();
+                currentState = 0;
+                return tokens.back();               // y lo devuelve a quien lo pidió
+            }
+            // (aceptación con buffer vacío: no debería ocurrir; por seguridad seguimos)
+            currentState = 0;
+
+        } else if (nextState >= 500) {
+            // ----- ESTADO DE ERROR (sin modo pánico: detenerse) -----
+            addError(nextState, c);
+            errorLexico = true;
+            lexemeBuffer.clear();
+            currentState = 0;
+            // Token centinela vacío: quien llama debe verificar huboErrorLexico()
+            return Token("", nextState, currentLine, currentColumn);
+
+        } else if (nextState == 0) {
+            // ----- ESPACIO EN BLANCO: descartar y seguir -----
+            if (currentState == 0) {
+                getChar();
+            } else {
+                currentState = 0;
+            }
+
+        } else {
+            // ----- ESTADO DE TRANSICIÓN (1-99): acumular y seguir -----
+            lexemeBuffer += c;
+            currentState = nextState;
+            getChar();
+        }
+    }
+
+    // ----- FIN DEL CÓDIGO FUENTE -----
+    if (currentState == 17) {
+        // Quedamos dentro de un string sin cerrar -> Error 508
+        addError(ERROR_STRING_SIN_CERRAR, '"');
+        errorLexico = true;
+        currentState = 0;
+        return Token("", ERROR_STRING_SIN_CERRAR, currentLine, currentColumn);
+    } else if (currentState == 18) {
+        // La última " sí era de cierre -> string válido
+        addToken(lexemeBuffer, 126);
+        lexemeBuffer.clear();
+        currentState = 0;
+        return tokens.back();
+    }
+
+    // Fin de entrada normal: devolver el token virtual "$"
+    return Token("$", GRAMEMA_FIN_ENTRADA, currentLine, currentColumn);
 }
 
 // FUNCIONES AUXILIARES DEL ANÁLISIS
@@ -370,5 +493,6 @@ void Lexer::reset() {
     lexemeBuffer.clear();
     tokens.clear();
     errors.clear();
+    errorLexico = false;
 }
 

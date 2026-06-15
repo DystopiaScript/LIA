@@ -23,6 +23,10 @@
 const int NUM_ESTADOS = 20;    // Número de estados del AFD (ajustar según necesidad)
 const int NUM_COLUMNAS = 34;   // Número de columnas (conjuntos de caracteres)
 
+// Gramema del token virtual "$" (fin de entrada) que Dame_un_token() devuelve
+// cuando se agota el código fuente. Coincide con Parser::FIN_ENTRADA (999).
+const int GRAMEMA_FIN_ENTRADA = 999;
+
 /**
  * Cada columna representa un conjunto de caracteres o un carácter específico
  * IMPORTANTE: El orden debe coincidir con la matriz de transición en Lexer.cpp
@@ -82,9 +86,10 @@ private:
     int currentState;                 // Estado actual del autómata
     std::string lexemeBuffer;         // Buffer para acumular el lexema actual
     
-    // RESULTADOS 
+    // RESULTADOS
     std::vector<Token> tokens;        // Lista de tokens reconocidos
     std::vector<Error> errors;        // Lista de errores encontrados
+    bool errorLexico;                 // true si la última llamada a Dame_un_token() topó con error
     
     // ========== MATRIZ DE TRANSICIÓN DEL AFD ==========
     /**
@@ -150,7 +155,31 @@ public:
      * TODO: Implementar el algoritmo completo
      */
     void Analiza();
-    
+
+    // ========== ANÁLISIS BAJO DEMANDA (modelo Dame_un_token) ==========
+    /**
+     * @brief Produce y devuelve UN solo token (el "while interno" del AFD)
+     * @return El siguiente token reconocido, o:
+     *  - Token con gramema GRAMEMA_FIN_ENTRADA (999) y lexema "$" si se agotó el código
+     *  - Un token vacío si topó con un error léxico (consultar huboErrorLexico())
+     *
+     * A diferencia de Analiza() (que produce TODOS los tokens de golpe), esta
+     * función produce uno por llamada y CONSERVA la posición entre llamadas, para
+     * que el analizador sintáctico la invoque bajo demanda (igual que en clase:
+     * "Dame_un_token()" / "Va_token"). Cada token producido se guarda además en la
+     * lista interna (getTokens()) para poder mostrarlo en la GUI.
+     *
+     * Política de error: NO aplica modo pánico. Al primer estado de error registra
+     * el error y devuelve, dejando que quien la llame se detenga.
+     */
+    Token Dame_un_token();
+
+    /**
+     * @brief Indica si la última llamada a Dame_un_token() encontró un error léxico
+     * @return true si hubo error en el último token solicitado
+     */
+    bool huboErrorLexico() const;
+
     // ========== FUNCIONES AUXILIARES DEL ANÁLISIS ==========
     /**
      * @brief Mapea un carácter a su columna en la matriz de transición

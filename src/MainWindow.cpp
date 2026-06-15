@@ -255,38 +255,22 @@ void MainWindow::onAnalizar() {
 
     // Convertir a std::string
     std::string codigo = texto.toStdString();
-    
-    // Pasar al lexer
-    lexer->setSourceCode(codigo); // setSourceCode es una función que asigna el código fuente al lexer para que pueda analizarlo
-    
-    // Ejecutar análisis
-    lexer->Analiza();
-    
-    // Obtener resultados
-    const std::vector<Token>& tokens = lexer->getTokens();
-    const std::vector<Error>& errors = lexer->getErrors();
 
-    // Actualizar panel de tokens
-    actualizarPanelTokens(tokens);
+    // ===== ANÁLISIS BAJO DEMANDA (una sola pasada) =====
+    // El léxico ya NO corre completo de antemano: el sintáctico lo dirige y le
+    // pide tokens uno por uno (lexer->Dame_un_token()). Ante el primer error
+    // (léxico o sintáctico) el análisis se detiene.
+    lexer->setSourceCode(codigo);   // carga el código y hace reset() del léxico
+    parser->setLexer(lexer);        // el parser pedirá tokens a este léxico
+    parser->Analiza();              // dispara TODO el pipeline en una pasada
 
-    // ===== FASE 2: ANÁLISIS SINTÁCTICO (método predictivo) =====
-    // Solo se ejecuta si el léxico no encontró errores: con errores léxicos
-    // la lista de tokens queda incompleta y el parser daría errores engañosos
-    if (errors.empty()) {
-        parser->setTokens(tokens);
-        parser->Analiza();
-        actualizarPanelSintaxis();
-    } else {
-        // Limpiar resultados de análisis sintácticos anteriores
-        parser->reset();
-        panelSintaxis->setPlainText(
-            "Análisis sintáctico NO ejecutado:\n"
-            "corrige primero los errores léxicos.");
-    }
-
-    // El panel de errores se actualiza AL FINAL para combinar
-    // los errores de ambas fases (léxicos + sintácticos)
-    actualizarPanelErrores(errors);
+    // Actualizar paneles:
+    //  - Tokens: los que el léxico alcanzó a producir (los va guardando)
+    //  - Sintaxis: veredicto + pila de ejecución
+    //  - Errores: resumen unificado (léxicos del lexer + sintácticos del parser)
+    actualizarPanelTokens(lexer->getTokens());
+    actualizarPanelSintaxis();
+    actualizarPanelErrores(lexer->getErrors());
 }
 
 void MainWindow::onSalir() {
@@ -387,6 +371,11 @@ void MainWindow::actualizarPanelSintaxis() {
     if (parser->esCorrecto()) {
         texto += "ANÁLISIS SINTÁCTICO: CORRECTO\n";
         texto += "La cadena de entrada cumple la gramática de LIA\n\n";
+    } else if (parser->getErrores().empty()) {
+        // Sin errores sintácticos pero esCorrecto()==false: el análisis se
+        // detuvo por un ERROR LÉXICO (el léxico no pudo entregar un token).
+        texto += "ANÁLISIS SINTÁCTICO: DETENIDO POR ERROR LÉXICO\n";
+        texto += "El léxico encontró un error (ver el panel de Errores)\n\n";
     } else {
         texto += "ANÁLISIS SINTÁCTICO: CON ERRORES\n\n";
         // Listar los errores sintácticos (el driver se detiene en el primero)

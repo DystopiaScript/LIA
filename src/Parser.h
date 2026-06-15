@@ -7,6 +7,7 @@
 #include <map>
 #include "Token.h"
 #include "ErrorSintactico.h"
+#include "Lexer.h"
 
 /**
  * @file Parser.h
@@ -125,9 +126,9 @@ const int FIN_ENTRADA = 999;
  */
 class Parser {
 private:
-    // ========== ENTRADA ==========
-    std::vector<Token> tokens;        // Tokens generados por el Lexer
-    size_t posActual;                 // Índice del token actual en 'tokens'
+    // ========== ENTRADA (bajo demanda) ==========
+    Lexer* lexer;        // Léxico del que se piden tokens uno por uno (Dame_un_token)
+    Token tokenActual;   // Token en turno (el último que entregó el léxico)
 
     // ========== ESTADO DEL DRIVER ==========
     std::stack<int> pila;             // Pila de códigos de símbolos
@@ -199,10 +200,13 @@ public:
 
     // ========== FUNCIONES DE CONTROL ==========
     /**
-     * @brief Establece la lista de tokens a analizar (salida del Lexer)
-     * @param listaTokens Vector de tokens del análisis léxico
+     * @brief Conecta el analizador léxico del que se pedirán tokens bajo demanda
+     * @param lex Puntero al Lexer (ya configurado con setSourceCode)
+     *
+     * El parser NO recibe un arreglo de tokens: durante Analiza() le pedirá
+     * tokens uno por uno con lexer->Dame_un_token() (modelo "Dame_un_token").
      */
-    void setTokens(const std::vector<Token>& listaTokens);
+    void setLexer(Lexer* lex);
 
     /**
      * @brief Reinicia el parser para un nuevo análisis

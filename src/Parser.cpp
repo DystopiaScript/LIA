@@ -163,7 +163,7 @@ const std::map<std::string, int> Parser::RESERVADA_A_CODIGO = {
 // ========== CONSTRUCTOR Y DESTRUCTOR ==========
 
 Parser::Parser()
-    : posActual(0), sintaxisCorrecta(false) {
+    : lexer(nullptr), sintaxisCorrecta(false) {
     // Constructor por defecto
 }
 
@@ -177,9 +177,21 @@ bool Parser::Analiza() {
     // Reiniciar estado
     reset();
 
+    // Sin léxico conectado no se puede analizar (defensivo)
+    if (lexer == nullptr) {
+        return false;
+    }
+
     // 1. INICIALIZAR LA PILA: $ en el fondo, PROGRAM en el tope
     pila.push(FIN_ENTRADA);
     pila.push(NT_PROGRAM);
+
+    // Pedir el PRIMER token al léxico (modelo bajo demanda "Dame_un_token")
+    tokenActual = lexer->Dame_un_token();
+    if (lexer->huboErrorLexico()) {
+        registrarPaso("ERROR LEXICO: se detiene el analisis sintactico");
+        return false;   // el error léxico ya quedó en lexer->getErrors()
+    }
 
     // 2. BUCLE PRINCIPAL DEL DRIVER
     // Cada paso de la traza se registra ANTES de modificar la pila, para que
@@ -199,11 +211,16 @@ bool Parser::Analiza() {
                 break;
 
             } else if (X == a) {
-                // CASO 2: MATCH -> sacar de la pila y pedir siguiente token al lexer
+                // CASO 2: MATCH -> sacar de la pila y PEDIR EL SIGUIENTE TOKEN
+                // al léxico (esto es el "Dame_un_token()" / "Va_token" de clase)
                 registrarPaso(nombreSimbolo(X) + " = '" + lexemaActual() +
                               "'. Match: sacar de la pila y pedir nuevo token");
                 pila.pop();
-                posActual++;
+                tokenActual = lexer->Dame_un_token();
+                if (lexer->huboErrorLexico()) {
+                    registrarPaso("ERROR LEXICO: se detiene el analisis sintactico");
+                    return false;   // detenerse ante error léxico
+                }
 
             } else {
                 // CASO 3: el terminal esperado NO coincide con el token
@@ -258,28 +275,22 @@ bool Parser::Analiza() {
             }
         }
     }
-
-    // 3. CONDICIÓN ANÓMALA: la pila se vació/aceptó pero sobran tokens
-    if (sintaxisCorrecta && posActual < tokens.size()) {
-        sintaxisCorrecta = false;
-        registrarPaso("ERROR: el programa termino pero hay tokens de mas en la entrada");
-        reportarError(ERROR_SIN_TOKENS_SOBRANTES,
-                      "$ (fin de archivo)", lexemaActual());
-    }
+    // Nota: ya no se necesita el chequeo de "tokens sobrantes": si tras el
+    // programa quedan tokens, el tope será $ y el token actual será otro,
+    // cayendo de forma natural en el CASO 3 (error de terminal).
 
     return sintaxisCorrecta;
 }
 
 // ========== FUNCIONES DE CONTROL ==========
 
-void Parser::setTokens(const std::vector<Token>& listaTokens) {
-    tokens = listaTokens;
-    reset();
+void Parser::setLexer(Lexer* lex) {
+    lexer = lex;
 }
 
 void Parser::reset() {
-    posActual = 0;
     sintaxisCorrecta = false;
+    tokenActual = Token();   // token vacío hasta pedir el primero
     errores.clear();
     traza.clear();
     // Vaciar la pila (std::stack no tiene clear())
@@ -378,38 +389,20 @@ int Parser::columnaDe(int codigoTerminal) const {
 }
 
 int Parser::codigoTokenActual() const {
-    if (posActual < tokens.size()) {
-        return codigoDelToken(tokens[posActual]);
-    }
-    return FIN_ENTRADA;  // se agotaron los tokens: token virtual $
+    // El token actual ya viene del léxico (incluido el token "$" al final).
+    return codigoDelToken(tokenActual);
 }
 
 std::string Parser::lexemaActual() const {
-    if (posActual < tokens.size()) {
-        return tokens[posActual].lexema;
-    }
-    return "$";
+    return tokenActual.lexema;
 }
 
 int Parser::lineaActual() const {
-    if (posActual < tokens.size()) {
-        return tokens[posActual].linea;
-    }
-    // Fin de archivo: usar la línea del último token
-    if (!tokens.empty()) {
-        return tokens.back().linea;
-    }
-    return 0;
+    return tokenActual.linea;
 }
 
 int Parser::columnaActual() const {
-    if (posActual < tokens.size()) {
-        return tokens[posActual].columna;
-    }
-    if (!tokens.empty()) {
-        return tokens.back().columna;
-    }
-    return 0;
+    return tokenActual.columna;
 }
 
 std::string Parser::nombreSimbolo(int codigo) const {
