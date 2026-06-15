@@ -287,13 +287,15 @@ Token Lexer::Dame_un_token() {
             currentState = 0;
 
         } else if (nextState >= 500) {
-            // ----- ESTADO DE ERROR (sin modo pánico: detenerse) -----
+            // ----- ESTADO DE ERROR (MODO PÁNICO: recuperar y CONTINUAR) -----
+            // En esta versión el léxico NO se detiene: registra el error, salta
+            // los caracteres problemáticos hasta el siguiente delimitador y sigue
+            // buscando el próximo token válido (así reporta varios errores).
             addError(nextState, c);
-            errorLexico = true;
+            skipToNextDelimiter();
             lexemeBuffer.clear();
             currentState = 0;
-            // Token centinela vacío: quien llama debe verificar huboErrorLexico()
-            return Token("", nextState, currentLine, currentColumn);
+            continue;
 
         } else if (nextState == 0) {
             // ----- ESPACIO EN BLANCO: descartar y seguir -----
@@ -312,21 +314,21 @@ Token Lexer::Dame_un_token() {
     }
 
     // ----- FIN DEL CÓDIGO FUENTE -----
-    if (currentState == 17) {
-        // Quedamos dentro de un string sin cerrar -> Error 508
-        addError(ERROR_STRING_SIN_CERRAR, '"');
-        errorLexico = true;
-        currentState = 0;
-        return Token("", ERROR_STRING_SIN_CERRAR, currentLine, currentColumn);
-    } else if (currentState == 18) {
+    if (currentState == 18) {
         // La última " sí era de cierre -> string válido
         addToken(lexemeBuffer, 126);
         lexemeBuffer.clear();
         currentState = 0;
         return tokens.back();
     }
+    if (currentState == 17) {
+        // String sin cerrar al final del archivo: registrar el error (no se
+        // detiene; el error queda en la lista) y devolver $ porque ya no hay más.
+        addError(ERROR_STRING_SIN_CERRAR, '"');
+    }
 
-    // Fin de entrada normal: devolver el token virtual "$"
+    // Fin de entrada: devolver el token virtual "$"
+    currentState = 0;
     return Token("$", GRAMEMA_FIN_ENTRADA, currentLine, currentColumn);
 }
 

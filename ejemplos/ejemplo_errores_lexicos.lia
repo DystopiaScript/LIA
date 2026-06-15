@@ -1,0 +1,21 @@
+$ ============================================================
+$ Programa VÁLIDO con errores LÉXICOS adentro (rama recuperacion-errores)
+$ Los caracteres '@' y '#' no pertenecen a LIA: el léxico los reporta,
+$ se recupera (los salta) y SIGUE entregando tokens, de modo que el
+$ parser continúa hasta el final. Demuestra la recuperación del LÉXICO.
+$ ============================================================
+
+class ( PruebaLexica ) {
+
+def a, b : int ;
+
+$ ERROR LÉXICO 1: '@' no reconocido. Al saltarlo queda "a = 5 ;" (válido)
+a = 5@ ;
+
+$ ERROR LÉXICO 2: '#' no reconocido. Al saltarlo queda "b = 10 ;" (válido)
+b = 10# ;
+
+$ Código correcto: el análisis se recuperó y siguió hasta aquí
+output ( a , b ) ;
+
+}

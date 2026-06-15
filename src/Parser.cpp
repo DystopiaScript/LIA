@@ -186,57 +186,60 @@ bool Parser::Analiza() {
     pila.push(FIN_ENTRADA);
     pila.push(NT_PROGRAM);
 
-    // Pedir el PRIMER token al léxico (modelo bajo demanda "Dame_un_token")
+    // Pedir el PRIMER token al léxico (modelo bajo demanda "Dame_un_token").
+    // En esta versión el léxico se recupera solo (modo pánico interno), así que
+    // siempre entrega un token válido o "$"; no se consulta huboErrorLexico().
     tokenActual = lexer->Dame_un_token();
-    if (lexer->huboErrorLexico()) {
-        registrarPaso("ERROR LEXICO: se detiene el analisis sintactico");
-        return false;   // el error léxico ya quedó en lexer->getErrors()
-    }
 
-    // 2. BUCLE PRINCIPAL DEL DRIVER
-    // Cada paso de la traza se registra ANTES de modificar la pila, para que
-    // cada renglón muestre: pila actual | token actual | acción que se ejecuta
-    // (mismo formato que la "Pila de Ejecución" vista en clase)
+    // Tope de seguridad: evita una cascada infinita de errores en entradas muy
+    // dañadas. Cada error de recuperación garantiza avance (saca de la pila o
+    // consume entrada), pero este límite es una red extra.
+    const int MAX_ERRORES = 100;
+
+    // 2. BUCLE PRINCIPAL DEL DRIVER (con RECUPERACIÓN DE ERRORES)
+    // A diferencia de la versión que se detiene, aquí ante un error se reporta y
+    // se RESINCRONIZA para seguir analizando y encontrar más errores.
     while (!pila.empty()) {
+        if (static_cast<int>(errores.size()) >= MAX_ERRORES) {
+            registrarPaso("Se alcanzó el límite de errores; se detiene el análisis");
+            break;
+        }
+
         int X = pila.top();             // símbolo del tope de la pila
         int a = codigoTokenActual();    // código del token actual (o $)
 
         if (X >= 100) {
             // ================= X ES TERMINAL =================
             if (X == a && a == FIN_ENTRADA) {
-                // CASO 1: tope == token == $  -> ACEPTAR
-                registrarPaso("$ = $. La cadena de entrada es SINTACTICAMENTE CORRECTA");
-                sintaxisCorrecta = true;
+                // CASO 1: tope == token == $  -> fin del recorrido
+                registrarPaso("$ = $. Fin del análisis");
                 pila.pop();
                 break;
 
             } else if (X == a) {
-                // CASO 2: MATCH -> sacar de la pila y PEDIR EL SIGUIENTE TOKEN
-                // al léxico (esto es el "Dame_un_token()" / "Va_token" de clase)
+                // CASO 2: MATCH -> sacar de la pila y pedir el siguiente token
                 registrarPaso(nombreSimbolo(X) + " = '" + lexemaActual() +
                               "'. Match: sacar de la pila y pedir nuevo token");
                 pila.pop();
                 tokenActual = lexer->Dame_un_token();
-                if (lexer->huboErrorLexico()) {
-                    registrarPaso("ERROR LEXICO: se detiene el analisis sintactico");
-                    return false;   // detenerse ante error léxico
-                }
 
             } else {
-                // CASO 3: el terminal esperado NO coincide con el token
+                // CASO 3: el terminal esperado NO coincide con el token.
+                // RECUPERACIÓN POR INSERCIÓN: se asume que el símbolo esperado
+                // faltaba, se saca de la pila y se continúa (sin consumir token).
                 if (a == FIN_ENTRADA) {
-                    // La entrada se agotó pero la pila esperaba más símbolos
                     registrarPaso("ERROR: fin de archivo, se esperaba '" +
                                   nombreSimbolo(X) + "'");
                     reportarError(ERROR_SIN_FIN_INESPERADO,
                                   nombreSimbolo(X), "$ (fin de archivo)");
                 } else {
                     registrarPaso("ERROR: se esperaba '" + nombreSimbolo(X) +
-                                  "' y se encontro '" + lexemaActual() + "'");
+                                  "' y se encontro '" + lexemaActual() +
+                                  "'. Recuperacion: se asume el simbolo faltante");
                     reportarError(ERROR_SIN_TERMINAL_NO_COINCIDE,
                                   nombreSimbolo(X), lexemaActual());
                 }
-                break;  // detener el análisis en el primer error
+                pila.pop();  // "insertar" el terminal faltante = sacarlo y seguir
             }
 
         } else {
@@ -266,19 +269,46 @@ bool Parser::Analiza() {
                 }
 
             } else {
-                // Celda vacía (-1): el token no puede iniciar la construcción X
+                // Celda vacía (-1): el token no puede iniciar la construcción X.
+                // RECUPERACIÓN EN MODO PÁNICO: se descartan tokens hasta que X
+                // pueda reanudar (token en FIRST de X) o hasta un token de
+                // sincronización ( ; } $ ); si es de sincronización se abandona X.
                 registrarPaso("ERROR: M[" + nombreSimbolo(X) + ", " + nombreSimbolo(a) +
                               "] = -1. Token inesperado '" + lexemaActual() + "'");
                 reportarError(ERROR_SIN_TOKEN_INESPERADO,
                               esperadosDe(X), lexemaActual());
-                break;  // detener el análisis en el primer error
+
+                // Descartar tokens "basura" hasta un punto seguro
+                while (true) {
+                    int aa = codigoTokenActual();
+                    if (aa == FIN_ENTRADA) break;            // fin de archivo
+                    if (aa == 123 || aa == 130) break;       // ; o }  (sincronización)
+                    int cc = columnaDe(aa);
+                    if (cc != -1 && MATRIZ_PREDICTIVA[X - 1][cc] != -1) {
+                        break;  // X ya puede reanudar con este token
+                    }
+                    registrarPaso("   (recuperacion) se descarta '" + lexemaActual() + "'");
+                    tokenActual = lexer->Dame_un_token();
+                }
+
+                // ¿X puede manejar el token donde nos detuvimos?
+                int aFin = codigoTokenActual();
+                int cFin = columnaDe(aFin);
+                if (cFin != -1 && MATRIZ_PREDICTIVA[X - 1][cFin] != -1) {
+                    // Sí: dejar X en la pila; el ciclo lo expandirá normalmente
+                    registrarPaso("   (recuperacion) se reanuda en " + nombreSimbolo(X));
+                } else {
+                    // No (token de sincronización o $): abandonar X
+                    registrarPaso("   (recuperacion) se abandona " + nombreSimbolo(X));
+                    pila.pop();
+                }
             }
         }
     }
-    // Nota: ya no se necesita el chequeo de "tokens sobrantes": si tras el
-    // programa quedan tokens, el tope será $ y el token actual será otro,
-    // cayendo de forma natural en el CASO 3 (error de terminal).
 
+    // El programa es correcto SOLO si no se registró ningún error sintáctico.
+    // (Los errores léxicos se evalúan aparte, en la GUI, con lexer->getErrors().)
+    sintaxisCorrecta = errores.empty();
     return sintaxisCorrecta;
 }
 

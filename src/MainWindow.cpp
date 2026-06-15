@@ -368,17 +368,17 @@ void MainWindow::actualizarPanelSintaxis() {
     QString texto;
 
     // ===== VEREDICTO =====
-    if (parser->esCorrecto()) {
+    // En esta versión (recuperación de errores) el análisis SIEMPRE recorre toda
+    // la entrada. Es CORRECTO solo si no hubo errores de ninguna fase.
+    bool huboErroresLexicos = !lexer->getErrors().empty();
+
+    if (parser->esCorrecto() && !huboErroresLexicos) {
         texto += "ANÁLISIS SINTÁCTICO: CORRECTO\n";
         texto += "La cadena de entrada cumple la gramática de LIA\n\n";
-    } else if (parser->getErrores().empty()) {
-        // Sin errores sintácticos pero esCorrecto()==false: el análisis se
-        // detuvo por un ERROR LÉXICO (el léxico no pudo entregar un token).
-        texto += "ANÁLISIS SINTÁCTICO: DETENIDO POR ERROR LÉXICO\n";
-        texto += "El léxico encontró un error (ver el panel de Errores)\n\n";
     } else {
-        texto += "ANÁLISIS SINTÁCTICO: CON ERRORES\n\n";
-        // Listar los errores sintácticos (el driver se detiene en el primero)
+        texto += "ANÁLISIS SINTÁCTICO: CON ERRORES\n";
+        texto += "(El análisis continuó hasta el final; ver todos los errores en el panel de Errores)\n\n";
+        // Listar los errores sintácticos encontrados (pueden ser varios)
         for (const ErrorSintactico& error : parser->getErrores()) {
             texto += QString::fromStdString(error.toString()) + "\n\n";
         }

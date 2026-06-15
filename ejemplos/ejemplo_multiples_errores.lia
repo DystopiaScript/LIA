@@ -1,0 +1,27 @@
+$ ============================================================
+$ Programa con VARIOS errores de sintaxis (rama recuperacion-errores)
+$ Demuestra que el análisis CONTINÚA y reporta todos los errores,
+$ en vez de detenerse en el primero.
+$ ============================================================
+
+class ( Prueba ) {
+
+$ ----- ERROR 1: falta el tipo después de ':' -----
+def x : ;
+
+$ ----- correcto -----
+def total : int ;
+
+total = 5 ;
+
+output ( total ) ;
+
+$ ----- ERROR 2: falta ';' después de break -----
+break
+
+$ ----- correcto: el análisis se recupera y sigue aquí -----
+loop {
+output ( total ) ;
+}
+
+}
