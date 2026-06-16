@@ -265,12 +265,12 @@ void MainWindow::onAnalizar() {
     parser->Analiza();              // dispara TODO el pipeline en una pasada
 
     // Actualizar paneles:
-    //  - Tokens: los que el léxico alcanzó a producir (los va guardando)
+    //  - Tokens: el historial visual (copia guardada durante el análisis on-demand)
     //  - Sintaxis: veredicto + pila de ejecución
     //  - Errores: resumen unificado (léxicos del lexer + sintácticos del parser)
-    actualizarPanelTokens(lexer->getTokens());
+    actualizarPanelTokens(lexer->getHistorialVisual());
     actualizarPanelSintaxis();
-    actualizarPanelErrores(lexer->getErrors());
+    actualizarPanelErrores(lexer->getErroresLexicos());
 }
 
 void MainWindow::onSalir() {
@@ -329,10 +329,11 @@ void MainWindow::actualizarPanelErrores(const std::vector<Error>& errors) {
 
     // Este panel es el RESUMEN UNIFICADO de errores de ambas fases:
     // los léxicos (del Lexer) y los sintácticos (del Parser)
+    const std::vector<Error>& erroresLexicos = errors;
     const std::vector<ErrorSintactico>& erroresSintacticos = parser->getErrores();
 
     // Si no hay errores de ninguna fase, mostrar mensaje de éxito
-    if (errors.empty() && erroresSintacticos.empty()) {
+    if (erroresLexicos.empty() && erroresSintacticos.empty()) {
         panelErrores->setPlainText("Análisis completado sin errores");
         return;
     }
@@ -340,10 +341,10 @@ void MainWindow::actualizarPanelErrores(const std::vector<Error>& errors) {
     QString texto;
 
     // --- Errores léxicos (usando Error::toString(), que escapa \n, \t, etc.) ---
-    if (!errors.empty()) {
+    if (!erroresLexicos.empty()) {
         texto += QString("========== ERRORES LÉXICOS (%1) ==========\n\n")
-                .arg(errors.size());
-        for (const Error& error : errors) {
+                .arg(erroresLexicos.size());
+        for (const Error& error : erroresLexicos) {
             texto += QString::fromStdString(error.toString()) + "\n\n";
         }
     }

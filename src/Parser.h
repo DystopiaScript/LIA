@@ -254,6 +254,17 @@ private:
     int codigoTokenActual() const;
 
     /**
+     * @brief Valida si el token actual es un error léxico (gramema >= 500)
+     * @return true si el token es válido, false si es un error léxico
+     * 
+     * Si detecta un error léxico (gramema >= 500):
+     * - Lo registra en la lista de errores del Parser
+     * - Lo anota en la traza
+     * - Devuelve false para detener el análisis
+     */
+    bool validarTokenLexico();
+
+    /**
      * @brief Obtiene el lexema del token actual (o "$" si se agotaron)
      */
     std::string lexemaActual() const;

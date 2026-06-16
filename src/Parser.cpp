@@ -188,9 +188,8 @@ bool Parser::Analiza() {
 
     // Pedir el PRIMER token al léxico (modelo bajo demanda "Dame_un_token")
     tokenActual = lexer->Dame_un_token();
-    if (lexer->huboErrorLexico()) {
-        registrarPaso("ERROR LEXICO: se detiene el analisis sintactico");
-        return false;   // el error léxico ya quedó en lexer->getErrors()
+    if (!validarTokenLexico()) {
+        return false;   // Error léxico detectado y reportado
     }
 
     // 2. BUCLE PRINCIPAL DEL DRIVER
@@ -217,9 +216,8 @@ bool Parser::Analiza() {
                               "'. Match: sacar de la pila y pedir nuevo token");
                 pila.pop();
                 tokenActual = lexer->Dame_un_token();
-                if (lexer->huboErrorLexico()) {
-                    registrarPaso("ERROR LEXICO: se detiene el analisis sintactico");
-                    return false;   // detenerse ante error léxico
+                if (!validarTokenLexico()) {
+                    return false;   // Error léxico detectado y reportado
                 }
 
             } else {
@@ -391,6 +389,18 @@ int Parser::columnaDe(int codigoTerminal) const {
 int Parser::codigoTokenActual() const {
     // El token actual ya viene del léxico (incluido el token "$" al final).
     return codigoDelToken(tokenActual);
+}
+
+bool Parser::validarTokenLexico() {
+    // Verifica si el token actual es un error léxico (gramema >= 500)
+    if (tokenActual.gramema >= 500) {
+        // Es un error léxico: reportarlo y detener
+        reportarError(tokenActual.gramema, "token válido", tokenActual.lexema);
+        registrarPaso("ERROR LEXICO (" + std::to_string(tokenActual.gramema) + 
+                      "): '" + tokenActual.lexema + "'. Se detiene el análisis");
+        return false;
+    }
+    return true;
 }
 
 std::string Parser::lexemaActual() const {

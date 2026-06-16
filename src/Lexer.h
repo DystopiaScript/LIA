@@ -85,11 +85,11 @@ private:
     // ESTADO DEL AFD 
     int currentState;                 // Estado actual del autómata
     std::string lexemeBuffer;         // Buffer para acumular el lexema actual
+    bool errorLexico;                 // Flag de error léxico (on-demand)
     
     // RESULTADOS
-    std::vector<Token> tokens;        // Lista de tokens reconocidos
-    std::vector<Error> errors;        // Lista de errores encontrados
-    bool errorLexico;                 // true si la última llamada a Dame_un_token() topó con error
+    std::vector<Token> historialVisual;    // Copia de tokens para la interfaz gráfica (on-demand)
+    std::vector<Error> erroresLexicos;     // Errores léxicos encontrados
     
     // ========== MATRIZ DE TRANSICIÓN DEL AFD ==========
     /**
@@ -215,19 +215,18 @@ public:
     void addToken(const std::string& lexema, int estadoAceptacion);
     
     /**
-     * @brief Reporta un error léxico
-     * @param estadoError Estado de error alcanzado (500+)
-     * @param caracterProblematico Carácter que causó el error
+     * @brief Crea y devuelve un Token ON-DEMAND sin guardarlo en la estructura
+     * @param lexema Texto del token
+     * @param estadoAceptacion Estado de aceptación (100-199)
+     * @param line Número de línea del token
+     * @param col Número de columna del token
+     * @return Token creado (aplicando la lógica de clasificación de addToken)
      * 
-     * Acciones:
-     * 1. Crear objeto Error con información del contexto
-     * 2. Agregar a la lista de errores
-     * 3. Ejecutar modo pánico (skipToNextDelimiter)
-     * 4. Reiniciar estado del AFD a 0
-     * 
-     * TODO: Implementar reporte y recuperación
+     * Esta función implementa el modelo "on-demand" requerido por el profesor:
+     * crea y devuelve el token SIN guardarlo en la estructura de tokens.
+     * La diferencia con addToken() es que NO hace push_back() al vector.
      */
-    void addError(int estadoError, char caracterProblematico);
+    Token crearTokenDelLexema(const std::string& lexema, int estadoAceptacion, int line, int col);
     
     // ========== FUNCIONES DE NAVEGACIÓN DEL CÓDIGO ==========
     /**
@@ -271,10 +270,22 @@ public:
     const std::vector<Token>& getTokens() const;
     
     /**
-     * @brief Obtiene la lista de errores encontrados
+     * @brief Obtiene la lista de errores encontrados (OBSOLETO - usar getErroresLexicos)
      * @return Vector de errores
      */
     const std::vector<Error>& getErrors() const;
+    
+    /**
+     * @brief Obtiene el historial visual de tokens (copia para la UI)
+     * @return Vector de tokens reconocidos
+     */
+    const std::vector<Token>& getHistorialVisual() const;
+    
+    /**
+     * @brief Obtiene la lista de errores léxicos encontrados
+     * @return Vector de errores léxicos
+     */
+    const std::vector<Error>& getErroresLexicos() const;
     
     // ========== FUNCIONES DE CONTROL ==========
     /**

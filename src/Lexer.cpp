@@ -218,14 +218,15 @@ void Lexer::Analiza() {
 // ========== ANÁLISIS BAJO DEMANDA (modelo Dame_un_token) ==========
 
 bool Lexer::huboErrorLexico() const {
-    return errorLexico;
+    // [OBSOLETO] Ya no se usa en el modelo on-demand.
+    // El Parser es responsable de detectar errores analizando el gramema del Token.
+    return false;
 }
 
 Token Lexer::Dame_un_token() {
     // Estado por-token: arranca limpio en cada llamada.
     // OJO: NO se toca currentPos/currentLine/currentColumn -> la posición se
     // conserva entre llamadas (por eso el sintáctico puede pedir uno por uno).
-    errorLexico = false;
     currentState = 0;
     lexemeBuffer.clear();
 
@@ -278,22 +279,32 @@ Token Lexer::Dame_un_token() {
             // procesará en la SIGUIENTE llamada (backtrack implícito).
 
             if (!lexemeBuffer.empty()) {
-                addToken(lexemeBuffer, nextState);  // lo guarda en 'tokens' (para la GUI)
+                // Crear el token ON-DEMAND
+                Token token = crearTokenDelLexema(lexemeBuffer, nextState, currentLine, currentColumn - (int)lexemeBuffer.length());
+                
+                // Guardar copia en el historial para la UI
+                historialVisual.push_back(token);
+                
                 lexemeBuffer.clear();
                 currentState = 0;
-                return tokens.back();               // y lo devuelve a quien lo pidió
+                return token;
             }
             // (aceptación con buffer vacío: no debería ocurrir; por seguridad seguimos)
             currentState = 0;
 
         } else if (nextState >= 500) {
-            // ----- ESTADO DE ERROR (sin modo pánico: detenerse) -----
-            addError(nextState, c);
-            errorLexico = true;
+            // ----- ESTADO DE ERROR -----
+            std::string badChar(1, c);  // Guardamos el carácter problemático
+            
+            // Guardamos el error con línea y columna para el historial
+            erroresLexicos.push_back(Error(currentLine, currentColumn, nextState, badChar));
+            
             lexemeBuffer.clear();
             currentState = 0;
-            // Token centinela vacío: quien llama debe verificar huboErrorLexico()
-            return Token("", nextState, currentLine, currentColumn);
+            getChar();  // Consumir el carácter
+            
+            // Devolver el error como un Token (el Sintáctico lo capturará)
+            return Token(badChar, nextState, currentLine, currentColumn);
 
         } else if (nextState == 0) {
             // ----- ESPACIO EN BLANCO: descartar y seguir -----
@@ -314,16 +325,19 @@ Token Lexer::Dame_un_token() {
     // ----- FIN DEL CÓDIGO FUENTE -----
     if (currentState == 17) {
         // Quedamos dentro de un string sin cerrar -> Error 508
-        addError(ERROR_STRING_SIN_CERRAR, '"');
-        errorLexico = true;
+        erroresLexicos.push_back(Error(currentLine, currentColumn, ERROR_STRING_SIN_CERRAR, "\""));
         currentState = 0;
-        return Token("", ERROR_STRING_SIN_CERRAR, currentLine, currentColumn);
+        return Token("\"", ERROR_STRING_SIN_CERRAR, currentLine, currentColumn);
     } else if (currentState == 18) {
         // La última " sí era de cierre -> string válido
-        addToken(lexemeBuffer, 126);
+        Token token = crearTokenDelLexema(lexemeBuffer, 126, currentLine, currentColumn - (int)lexemeBuffer.length());
+        
+        // Guardar copia en el historial para la UI
+        historialVisual.push_back(token);
+        
         lexemeBuffer.clear();
         currentState = 0;
-        return tokens.back();
+        return token;
     }
 
     // Fin de entrada normal: devolver el token virtual "$"
@@ -407,13 +421,25 @@ void Lexer::addToken(const std::string& lexema, int estadoAceptacion) {
     
     // Crear el token con la posición donde comenzó (aproximada)
     ::Token token(lexema, gramema, currentLine, currentColumn - lexema.length());
-    tokens.push_back(token);
+    historialVisual.push_back(token);
 }
 
-void Lexer::addError(int estadoError, char caracterProblematico) {
-    ::Error error(currentLine, currentColumn, estadoError, std::string(1, caracterProblematico));
-    errors.push_back(error);
+Token Lexer::crearTokenDelLexema(const std::string& lexema, int estadoAceptacion, int line, int col) {
+    int gramema = estadoAceptacion;
+    
+    // Caso especial: estado 100 puede ser palabra reservada o identificador
+    if (estadoAceptacion == 100) {
+        if (isReservedWord(lexema)) {
+            gramema = 100;  // Palabra reservada
+        } else {
+            gramema = 101;  // Identificador
+        }
+    }
+    
+    // Crear y DEVOLVER el token (SIN guardarlo en la estructura)
+    return ::Token(lexema, gramema, line, col);
 }
+
 
 // ========== FUNCIONES DE NAVEGACIÓN DEL CÓDIGO ==========
 
@@ -470,12 +496,21 @@ void Lexer::skipToNextDelimiter() {
 
 // ========== FUNCIONES DE ACCESO A RESULTADOS ==========
 
+const std::vector<Token>& Lexer::getHistorialVisual() const {
+    return historialVisual;
+}
+
+const std::vector<Error>& Lexer::getErroresLexicos() const {
+    return erroresLexicos;
+}
+
+// [OBSOLETO] Mantener para compatibilidad con código antiguo
 const std::vector<Token>& Lexer::getTokens() const {
-    return tokens;
+    return historialVisual;
 }
 
 const std::vector<Error>& Lexer::getErrors() const {
-    return errors;
+    return erroresLexicos;
 }
 
 // ========== FUNCIONES DE CONTROL ==========
@@ -491,8 +526,7 @@ void Lexer::reset() {
     currentColumn = 1;
     currentState = 0;
     lexemeBuffer.clear();
-    tokens.clear();
-    errors.clear();
-    errorLexico = false;
+    historialVisual.clear();
+    erroresLexicos.clear();
 }
 
