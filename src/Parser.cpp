@@ -392,11 +392,12 @@ int Parser::codigoTokenActual() const {
 }
 
 bool Parser::validarTokenLexico() {
-    // Verifica si el token actual es un error léxico (gramema >= 500)
-    if (tokenActual.gramema >= 500) {
+    // Verifica si el token actual es un error léxico.
+   
+    if (tokenActual.gramema >= 500 && tokenActual.gramema < 600) {
         // Es un error léxico: reportarlo y detener
         reportarError(tokenActual.gramema, "token válido", tokenActual.lexema);
-        registrarPaso("ERROR LEXICO (" + std::to_string(tokenActual.gramema) + 
+        registrarPaso("ERROR LEXICO (" + std::to_string(tokenActual.gramema) +
                       "): '" + tokenActual.lexema + "'. Se detiene el análisis");
         return false;
     }
